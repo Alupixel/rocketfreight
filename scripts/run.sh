@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-# run - defined by the approved project brief (section 7) and the first build request.
-echo "scripts/run.sh is not configured yet." >&2
-exit 1
+# run - serve the project root at http://localhost:8000, bound to localhost only (brief D15).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec python -m http.server 8000 --bind 127.0.0.1

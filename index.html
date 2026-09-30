@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RocketFreight</title>
+<style>
+  html, body {
+    margin: 0;
+    background: #0b0b0d;
+    color: #d0d0d0;
+    font-family: system-ui, sans-serif;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 24px;
+  }
+  h1 {
+    margin: 0 0 12px;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+  }
+  #stage {
+    position: relative;
+  }
+  canvas {
+    display: block;
+  }
+  #game-over {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(11, 11, 13, 0.8);
+    text-align: center;
+  }
+  #game-over[hidden] {
+    display: none;
+  }
+  #game-over p {
+    margin: 4px 0;
+  }
+  .over-title {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+  }
+</style>
+</head>
+<body>
+<h1 id="game-title">RocketFreight</h1>
+<div id="stage">
+  <canvas id="board" width="360" height="360"></canvas>
+  <div id="game-over" hidden>
+    <p class="over-title">GAME OVER</p>
+    <p>Score: <span id="final-score">0</span></p>
+  </div>
+</div>
+<script>
+"use strict";
+
+// Board convention: col 0 = left, col 2 = right; row 0 = top, row 2 = bottom.
+const COLS = 3;
+const ROWS = 3;
+const CELL = 120;
+const TICK_MS = 250; // D8: LVL0 base tick
+const START = { col: 0, row: 2 }; // D6: bottom-left
+const BOX = { col: 2, row: 1 }; // D5/D6: fixed training box, middle of the right column
+
+const COLORS = {
+  background: "#0b0b0d",
+  grid: "rgba(208, 208, 208, 0.08)",
+  head: "#ffd11a",
+  trailNearHead: [0xff, 0x7a, 0x00],
+  trailTail: [0xc4, 0x00, 0x00],
+  box: "#4dff9d",
+};
+
+const DIRECTIONS = {
+  up: { col: 0, row: -1 },
+  down: { col: 0, row: 1 },
+  left: { col: -1, row: 0 },
+  right: { col: 1, row: 0 },
+};
+const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };
+const HEAD_ANGLE = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
+const KEY_TO_DIRECTION = {
+  ArrowUp: "up", KeyW: "up",
+  ArrowDown: "down", KeyS: "down",
+  ArrowLeft: "left", KeyA: "left",
+  ArrowRight: "right", KeyD: "right",
+};
+
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+const gameOverOverlay = document.getElementById("game-over");
+const finalScoreText = document.getElementById("final-score");
+
+const state = {
+  head: { ...START },
+  // Body cells ordered from just behind the head to the tail; length is always
+  // 1 + score (D3). The first cell starts stacked under the head so the ship
+  // can leave the corner in any direction on its first move.
+  trail: [{ ...START }],
+  facing: "up",
+  direction: null, // direction of the last committed move; null until the first key
+  queued: null, // direction to commit on the next tick
+  score: 0,
+  over: false,
+};
+
+function sameCell(a, b) {
+  return a.col === b.col && a.row === b.row;
+}
+
+function isOnBoard(cell) {
+  return cell.col >= 0 && cell.col < COLS && cell.row >= 0 && cell.row < ROWS;
+}
+
+function isTrailCell(cell) {
+  return state.trail.some((part) => sameCell(part, cell));
+}
+
+function onKeyDown(event) {
+  const next = KEY_TO_DIRECTION[event.code];
+  if (!next) return;
+  event.preventDefault();
+  if (state.over) return;
+  // D2: a 180-degree reversal is ignored, checked against the last committed move
+  // so two quick presses within one tick cannot sneak a reversal through.
+  if (state.direction && next === OPPOSITE[state.direction]) return;
+  state.queued = next;
+}
+
+function tick() {
+  const direction = state.queued || state.direction;
+  if (!direction) return; // waiting for the first key
+  state.queued = null;
+  state.direction = direction;
+  state.facing = direction;
+
+  const step = DIRECTIONS[direction];
+  const next = { col: state.head.col + step.col, row: state.head.row + step.row };
+  if (!isOnBoard(next) || isTrailCell(next)) {
+    crash();
+    return;
+  }
+
+  state.trail.unshift(state.head);
+  state.head = next;
+  if (sameCell(next, BOX)) {
+    // Capture: keep the tail so the trail grows by one. The box respawns at its
+    // fixed training position, which is the same cell (D4 + D5).
+    state.score += 1;
+  } else {
+    state.trail.pop();
+  }
+  draw();
+}
+
+function crash() {
+  state.over = true;
+  clearInterval(timer);
+  draw();
+  finalScoreText.textContent = String(state.score);
+  gameOverOverlay.hidden = false;
+}
+
+function trailColor(index, length) {
+  const t = length > 1 ? index / (length - 1) : 0;
+  const [r, g, b] = COLORS.trailNearHead.map((near, i) =>
+    Math.round(near + (COLORS.trailTail[i] - near) * t));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function fillCell(cell, color, inset) {
+  ctx.fillStyle = color;
+  ctx.fillRect(cell.col * CELL + inset, cell.row * CELL + inset, CELL - 2 * inset, CELL - 2 * inset);
+}
+
+function drawGrid() {
+  ctx.strokeStyle = COLORS.grid;
+  ctx.lineWidth = 1;
+  for (let i = 1; i < COLS; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * CELL + 0.5, 0);
+    ctx.lineTo(i * CELL + 0.5, ROWS * CELL);
+    ctx.stroke();
+  }
+  for (let i = 1; i < ROWS; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, i * CELL + 0.5);
+    ctx.lineTo(COLS * CELL, i * CELL + 0.5);
+    ctx.stroke();
+  }
+}
+
+function drawHead() {
+  fillCell(state.head, COLORS.head, 6);
+  // Facing notch: a background-colored triangle pointing the way the ship faces.
+  const size = CELL * 0.22;
+  ctx.save();
+  ctx.translate(state.head.col * CELL + CELL / 2, state.head.row * CELL + CELL / 2);
+  ctx.rotate(HEAD_ANGLE[state.facing]);
+  ctx.fillStyle = COLORS.background;
+  ctx.beginPath();
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size / 2, -size * 0.6);
+  ctx.lineTo(-size / 2, size * 0.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.fillStyle = COLORS.background;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawGrid();
+  fillCell(BOX, COLORS.box, 30);
+  state.trail.forEach((cell, index) => fillCell(cell, trailColor(index, state.trail.length), 6));
+  drawHead();
+}
+
+window.addEventListener("keydown", onKeyDown);
+const timer = setInterval(tick, TICK_MS);
+draw();
+</script>
+</body>
+</html>
