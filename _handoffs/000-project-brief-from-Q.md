@@ -35,7 +35,7 @@ One line per settled decision, with the reason. Nothing here may be an assumptio
 | D12 | Keyboard only (arrows or WASD). No sound. No touch controls. | Keeps scope small for a localhost game. |
 | D13 | Visual palette: background `#0b0b0d`; ship head `#ffd11a` (with facing direction); fire trail gradient `#ff7a00` (near head) → `#c40000` (tail); boxes `#4dff9d`; HUD text `#d0d0d0`. | Consistent readable look; trail gradient gives the "fire" feel. |
 | D14 | An optional rocket SVG asset (`assets/rocket.svg`) is used for the ship head (rotated to face its direction); if not present, a simple arrow/square is rendered. | The Owner/Director will supply the SVG; the game must work with or without it. |
-| D15 | Served by `python -m http.server 8000 --bind 127.0.0.1`; no external network access; nothing installed. The server must be reachable only on 127.0.0.1 (never all interfaces) and must serve only the game page (index.html), not the project tree (Owner/Director Section 1 audit ruling, item 3). | Local-only, self-contained, consistent with the ecosystem template (with an explicit localhost-only bind). |
+| D15 | Served by a small standard-library-only server script (`scripts/server.py`, Python 3 `http.server`), bound to `127.0.0.1:8000`, serving ONLY the game page (`index.html`, i.e. GET `/` and `/index.html` return it) and returning 404 for every other path — no directory listing, no access to the project tree or `.git`; no external network access; nothing installed. The server must be reachable only on 127.0.0.1 (never all interfaces) and must serve only the game page, not the project tree (Owner/Director Section 1 audit ruling, item 3; option (b), approved 2026-09-30). | Local-only, self-contained, consistent with the ecosystem template (explicit localhost-only bind plus single-page serving). |
 
 ## 5. Requirements
 ### Functional
@@ -55,12 +55,12 @@ One line per settled decision, with the reason. Nothing here may be an assumptio
 - **N3.** The product is read-only local state (score, high score); no user data leaves the browser (localStorage only), no secrets, no credentials.
 
 ## 6. Technology
-Single HTML file (`index.html`) using HTML5 Canvas, vanilla JavaScript, and inline CSS. Python 3 standard-library `http.server` for serving (bind to `127.0.0.1`, port 8000). Optional asset `assets/rocket.svg` (if supplied). Nothing else is installed, configured, or built. No framework, no bundler, no linter.
+Single HTML file (`index.html`) using HTML5 Canvas, vanilla JavaScript, and inline CSS. A small standard-library-only Python 3 `http.server` script (`scripts/server.py`) for serving, bound to `127.0.0.1:8000`, serving only `index.html` (404 for all other paths). Optional asset `assets/rocket.svg` (if supplied). Nothing else is installed, configured, or built. No framework, no bundler, no linter.
 
 ## 7. Standard scripts
 What each script must do for this project (Watson and the builders rely on these).
 - `scripts/bootstrap.sh` — installs dependencies (run by Watson): none needed; the script is a no-op and exits 0.
-- `scripts/run.sh` — starts the product locally: `cd` to the project root and serve it via `python -m http.server 8000 --bind 127.0.0.1`.
+- `scripts/run.sh` — starts the product locally: `cd`s to the project root and starts the small standard-library-only server (`scripts/server.py`) that serves only `index.html` on `127.0.0.1:8000`, returning 404 for every other path.
 - `scripts/presubmit.sh` — every automated check in one command: confirm `index.html` exists and contains the required markers (`<title>RocketFreight</title>` and the visible string "RocketFreight"); confirm no build tooling is present (no `package.json`, no `node_modules/`, no framework references); if `node` is available, run a JS syntax check on the inline script; exit 0 on success, non-zero on failure. (No headless browser — the live browser check is Watson's job.)
 
 ## 8. Build plan
