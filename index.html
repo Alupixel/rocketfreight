@@ -22,6 +22,10 @@
     font-weight: 600;
     letter-spacing: 0.05em;
   }
+  #score-readout {
+    margin: 0 0 8px;
+    font-size: 14px;
+  }
   #stage {
     position: relative;
   }
@@ -53,6 +57,7 @@
 </head>
 <body>
 <h1 id="game-title">RocketFreight</h1>
+<div id="score-readout">Score: 0</div>
 <div id="stage">
   <canvas id="board" width="360" height="360"></canvas>
   <div id="game-over" hidden>
@@ -64,12 +69,26 @@
 "use strict";
 
 // Board convention: col 0 = left, col 2 = right; row 0 = top, row 2 = bottom.
-const COLS = 3;
-const ROWS = 3;
+const TRAINING_COLS = 3;
+const TRAINING_ROWS = 3;
 const CELL = 120;
-const TICK_MS = 250; // D8: LVL0 base tick
+const TICK_BASE_MS = 400; // D8 (retuned): LVL0 base tick
+const BOARD_CAP = 12; // D7: board size caps at 12x12
 const START = { col: 0, row: 2 }; // D6: bottom-left
-const BOX = { col: 2, row: 1 }; // D5/D6: fixed training box, middle of the right column
+const TRAINING_BOX = { col: 2, row: 1 }; // D5/D6: fixed training box, middle of the right column
+
+// D8 (retuned): tick = round(400 / 1.10^floor(level/4)).
+function tickForLevel(level) {
+  return Math.round(TICK_BASE_MS / Math.pow(1.1, Math.floor(level / 4)));
+}
+
+// D7: LVL1 is 4x4/3 boxes; each level after is +1 board size and +1 box needed, capped at 12x12.
+function boardSizeForLevel(level) {
+  return Math.min(level + 3, BOARD_CAP);
+}
+function boxesNeededForLevel(level) {
+  return level === 0 ? 1 : level + 2;
+}
 
 const COLORS = {
   background: "#0b0b0d",
@@ -99,8 +118,15 @@ const canvas = document.getElementById("board");
 const ctx = canvas.getContext("2d");
 const gameOverOverlay = document.getElementById("game-over");
 const finalScoreText = document.getElementById("final-score");
+const scoreReadout = document.getElementById("score-readout");
 
 const state = {
+  level: 0,
+  cols: TRAINING_COLS,
+  rows: TRAINING_ROWS,
+  boxesNeeded: boxesNeededForLevel(0),
+  boxesCollected: 0, // collected so far at the current level
+  box: { ...TRAINING_BOX },
   head: { ...START },
   // Body cells ordered from just behind the head to the tail; length is always
   // 1 + score (D3). The first cell starts stacked under the head so the ship
@@ -118,11 +144,43 @@ function sameCell(a, b) {
 }
 
 function isOnBoard(cell) {
-  return cell.col >= 0 && cell.col < COLS && cell.row >= 0 && cell.row < ROWS;
+  return cell.col >= 0 && cell.col < state.cols && cell.row >= 0 && cell.row < state.rows;
 }
 
 function isTrailCell(cell) {
   return state.trail.some((part) => sameCell(part, cell));
+}
+
+// D5: box spawns are always a random empty cell, never on the head or the trail.
+function spawnBox() {
+  const candidates = [];
+  for (let row = 0; row < state.rows; row++) {
+    for (let col = 0; col < state.cols; col++) {
+      const cell = { col, row };
+      if (sameCell(cell, state.head) || isTrailCell(cell)) continue;
+      candidates.push(cell);
+    }
+  }
+  state.box = candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+function resizeBoard() {
+  canvas.width = state.cols * CELL;
+  canvas.height = state.rows * CELL;
+}
+
+// D7/R4: reaching the level's box total advances to a bigger board; trail and
+// score carry over (D3), only boxesCollected resets for the new level's count.
+function advanceLevel() {
+  state.level += 1;
+  state.cols = boardSizeForLevel(state.level);
+  state.rows = boardSizeForLevel(state.level);
+  state.boxesNeeded = boxesNeededForLevel(state.level);
+  state.boxesCollected = 0;
+  resizeBoard();
+  spawnBox();
+  clearInterval(timer);
+  timer = setInterval(tick, tickForLevel(state.level));
 }
 
 function onKeyDown(event) {
@@ -152,14 +210,24 @@ function tick() {
 
   state.trail.unshift(state.head);
   state.head = next;
-  if (sameCell(next, BOX)) {
-    // Capture: keep the tail so the trail grows by one. The box respawns at its
-    // fixed training position, which is the same cell (D4 + D5).
+  if (sameCell(next, state.box)) {
+    // Capture: keep the tail so the trail grows by one (D3/R3).
     state.score += 1;
+    state.boxesCollected += 1;
+    updateScoreReadout();
+    if (state.boxesCollected >= state.boxesNeeded) {
+      advanceLevel();
+    } else {
+      spawnBox();
+    }
   } else {
     state.trail.pop();
   }
   draw();
+}
+
+function updateScoreReadout() {
+  scoreReadout.textContent = `Score: ${state.score}`;
 }
 
 function crash() {
@@ -185,16 +253,16 @@ function fillCell(cell, color, inset) {
 function drawGrid() {
   ctx.strokeStyle = COLORS.grid;
   ctx.lineWidth = 1;
-  for (let i = 1; i < COLS; i++) {
+  for (let i = 1; i < state.cols; i++) {
     ctx.beginPath();
     ctx.moveTo(i * CELL + 0.5, 0);
-    ctx.lineTo(i * CELL + 0.5, ROWS * CELL);
+    ctx.lineTo(i * CELL + 0.5, state.rows * CELL);
     ctx.stroke();
   }
-  for (let i = 1; i < ROWS; i++) {
+  for (let i = 1; i < state.rows; i++) {
     ctx.beginPath();
     ctx.moveTo(0, i * CELL + 0.5);
-    ctx.lineTo(COLS * CELL, i * CELL + 0.5);
+    ctx.lineTo(state.cols * CELL, i * CELL + 0.5);
     ctx.stroke();
   }
 }
@@ -220,13 +288,15 @@ function draw() {
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   drawGrid();
-  fillCell(BOX, COLORS.box, 30);
+  fillCell(state.box, COLORS.box, 30);
   state.trail.forEach((cell, index) => fillCell(cell, trailColor(index, state.trail.length), 6));
   drawHead();
 }
 
 window.addEventListener("keydown", onKeyDown);
-const timer = setInterval(tick, TICK_MS);
+resizeBoard();
+updateScoreReadout();
+let timer = setInterval(tick, tickForLevel(state.level));
 draw();
 </script>
 </body>
