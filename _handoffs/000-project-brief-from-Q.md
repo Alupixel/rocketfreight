@@ -14,7 +14,7 @@ RocketFreight is a small browser-based game on the classic Snake/Worm template, 
 
 ## 3. Scope
 - **In scope:** one page (`index.html`, Canvas + inline JS/CSS) implementing the full game: grid movement, fire-trail growth, boxes and points, level progression, speed ramp, game-over and start screens, pause, HUD, and local high-score. Served locally.
-- **Out of scope (for now):** any backend, database, or server-side logic; sound; touch/mobile controls; multiple players; a win screen (the game is endless and ends only by crash); any framework or build tool; any other project.
+- **Out of scope (for now):** any backend, database, or server-side logic; sound (proposed as pending item O3; remains out of scope until the Owner/Director approves O3); touch/mobile controls; multiple players; a win screen (the game is endless and ends only by crash); any framework or build tool; any other project.
 
 ## 4. Decisions from the grilling session
 One line per settled decision, with the reason. Nothing here may be an assumption.
@@ -28,14 +28,14 @@ One line per settled decision, with the reason. Nothing here may be an assumptio
 | D5 | Box spawns are always a random empty cell — never on the ship head, the trail, or the same cell twice; training level's box is a fixed layout. | Ensures a fair, always-solvable spawn; training level is a fixed tutorial position. |
 | D6 | Level 0 ("Training") is a 3×3 board with 1 box (fixed, middle of the right column) and the ship starting on the bottom-left corner. | A deliberate learning loop: teach move, collect, and don't-into-trail in a few turns. |
 | D7 | Real levels scale board and load: LVL1 is 4×4 needing 3 boxes; each level after that is +1 board size and +1 required box (LVL2 = 5×5/4, LVL3 = 6×6/5, etc.). Board caps at 12×12; beyond that the board stays 12×12 and only boxes needed and speed keep rising. | Gives a long, steadily harder ramp with a bounded board size; no win screen needed. |
-| D8 | Speed ramps +10% every 4 levels, from a 250 ms base tick: tick = round(250 / 1.10^floor(level/4)), e.g. LVL0-3 = 250 ms, LVL4-7 = 227 ms, LVL8-11 = 207 ms, LVL12+ = 188 ms … | A clean, predictable difficulty curve expressed as a formula the builder can implement exactly. |
+| D8 | Speed ramps +10% every 4 levels, from a 400 ms base tick (retuned from 250 ms per the Owner/Director's Section 1 audit ruling, 2026-09-30): tick = round(400 / 1.10^floor(level/4)), e.g. LVL0-3 = 400 ms, LVL4-7 = 364 ms, LVL8-11 = 331 ms, LVL12+ = 301 ms … | A clean, predictable difficulty curve expressed as a formula the builder can implement exactly. |
 | D9 | The game ends when the ship head moves into a wall (outside the board) or into any trail cell. There is no win screen. | Matches the described end condition; endless until crash. |
 | D10 | HUD shows the level label (`LVL 0`, `LVL 1`, …) and the running score. | Gives the player state at a glance without extra screens. |
 | D11 | Start screen (press a key to begin), game-over screen showing final score with `R` to restart, and pause via `P` or Space. High score is persisted per browser in `localStorage`. | Standard, low-scope game UX; restartable so the test can be exercised repeatedly. |
 | D12 | Keyboard only (arrows or WASD). No sound. No touch controls. | Keeps scope small for a localhost game. |
 | D13 | Visual palette: background `#0b0b0d`; ship head `#ffd11a` (with facing direction); fire trail gradient `#ff7a00` (near head) → `#c40000` (tail); boxes `#4dff9d`; HUD text `#d0d0d0`. | Consistent readable look; trail gradient gives the "fire" feel. |
 | D14 | An optional rocket SVG asset (`assets/rocket.svg`) is used for the ship head (rotated to face its direction); if not present, a simple arrow/square is rendered. | The Owner/Director will supply the SVG; the game must work with or without it. |
-| D15 | Served by `python -m http.server 8000 --bind 127.0.0.1`; no external network access; nothing installed. | Local-only, self-contained, consistent with the ecosystem template (with an explicit localhost-only bind). |
+| D15 | Served by `python -m http.server 8000 --bind 127.0.0.1`; no external network access; nothing installed. The server must be reachable only on 127.0.0.1 (never all interfaces) and must serve only the game page (index.html), not the project tree (Owner/Director Section 1 audit ruling, item 3). | Local-only, self-contained, consistent with the ecosystem template (with an explicit localhost-only bind). |
 
 ## 5. Requirements
 ### Functional
@@ -68,12 +68,13 @@ Ordered sections. Each becomes one build request, built by the active Build Grou
 
 1. **Section 1 — Core loop:** the playable skeleton. A 3×3 Training level; keyboard movement (4 directions, no reversal); the head + fire-trail rendering and the trail-follows-head / length mechanics; wall and self-collision crash to game over; one fixed box that grows the trail on collection. *How we know it works:* the ship moves and the trail follows; collecting the box grows the trail; hitting a wall or the trail shows a game-over screen; `presubmit.sh` exits 0.
 
-2. **Section 2 — Boxes, levels, and speed:** random box spawning (never on head/trail/wall); points and the level box-total rule (LVL0=1, LVL1=3, +1 per level); level advancement with bigger boards (capped 12×12, then boxes+speed rise); the 250 ms / +10%-every-4-levels speed ramp; score and level carry-over across levels. *How we know it works:* levels advance and boards grow on time; boxes respawn randomly and are never on the ship; speed increases on schedule; the score and trail carry over.
+2. **Section 2 — Boxes, levels, and speed:** random box spawning (never on head/trail/wall); points and the level box-total rule (LVL0=1, LVL1=3, +1 per level); level advancement with bigger boards (capped 12×12, then boxes+speed rise); the 400 ms base-tick / +10%-every-4-levels speed ramp; score and level carry-over across levels. *How we know it works:* levels advance and boards grow on time; boxes respawn randomly and are never on the ship; speed increases on schedule; the score and trail carry over.
 
 3. **Section 3 — Game UX and polish:** start screen, game-over screen with final score and `R` restart, pause (`P`/Space), HUD (level + score), `localStorage` high score, and the rocket-SVG head rendering with the arrow fallback. *How we know it works:* the page opens on a start screen and plays; a crash shows the final score and restarts with `R`; pause/resume works; the high score persists after a reload; the head shows facing direction (SVG or fallback).
 
 ## 9. Open questions
 - **O1.** The rocket SVG: the Owner/Director will supply `assets/rocket.svg`. If it is supplied before the build, Section 3 uses it; otherwise the fallback renders and the SVG can be dropped in later. This does not block Sections 1 or 2.
 - **O2.** The exact tick timing and the "middle of the right column" box position on the 3×3 training board are fixed in D8 and D6 (box at the middle cell of the right column). Confirmed as settled.
+- **O3.** Sound effects (proposed, PENDING Owner/Director approval). The Owner/Director proposed, after playing the game, a short low boop when a box is collected and a double boop on level-up. This is a scope change and is NOT built until the Owner/Director approves it; it is recorded here as the new item for approval (deferred from Section 1 scope).
 
 Nothing in this section blocks Section 1.
