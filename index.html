@@ -32,7 +32,7 @@
   canvas {
     display: block;
   }
-  #game-over {
+  .overlay {
     position: absolute;
     inset: 0;
     display: flex;
@@ -42,13 +42,13 @@
     background: rgba(11, 11, 13, 0.8);
     text-align: center;
   }
-  #game-over[hidden] {
+  .overlay[hidden] {
     display: none;
   }
-  #game-over p {
+  .overlay p {
     margin: 4px 0;
   }
-  .over-title {
+  .overlay-title {
     font-size: 28px;
     font-weight: 700;
     letter-spacing: 0.1em;
@@ -60,9 +60,14 @@
 <div id="score-readout">Score: 0</div>
 <div id="stage">
   <canvas id="board" width="360" height="360"></canvas>
-  <div id="game-over" hidden>
-    <p class="over-title">GAME OVER</p>
+  <div id="start-screen" class="overlay">
+    <p class="overlay-title">ROCKETFREIGHT</p>
+    <p>Press an arrow key or W/A/S/D to begin</p>
+  </div>
+  <div id="game-over" class="overlay" hidden>
+    <p class="overlay-title">GAME OVER</p>
     <p>Score: <span id="final-score">0</span></p>
+    <p>Press R to restart</p>
   </div>
 </div>
 <script>
@@ -116,28 +121,35 @@ const KEY_TO_DIRECTION = {
 
 const canvas = document.getElementById("board");
 const ctx = canvas.getContext("2d");
+const startOverlay = document.getElementById("start-screen");
 const gameOverOverlay = document.getElementById("game-over");
 const finalScoreText = document.getElementById("final-score");
 const scoreReadout = document.getElementById("score-readout");
 
-const state = {
-  level: 0,
-  cols: TRAINING_COLS,
-  rows: TRAINING_ROWS,
-  boxesNeeded: boxesNeededForLevel(0),
-  boxesCollected: 0, // collected so far at the current level
-  box: { ...TRAINING_BOX },
-  head: { ...START },
-  // Body cells ordered from just behind the head to the tail; length is always
-  // 1 + score (D3). The first cell starts stacked under the head so the ship
-  // can leave the corner in any direction on its first move.
-  trail: [{ ...START }],
-  facing: "up",
-  direction: null, // direction of the last committed move; null until the first key
-  queued: null, // direction to commit on the next tick
-  score: 0,
-  over: false,
-};
+// A brand-new run: used at page load and on every restart.
+function freshState() {
+  return {
+    level: 0,
+    cols: TRAINING_COLS,
+    rows: TRAINING_ROWS,
+    boxesNeeded: boxesNeededForLevel(0),
+    boxesCollected: 0, // collected so far at the current level
+    box: { ...TRAINING_BOX },
+    head: { ...START },
+    // Body cells ordered from just behind the head to the tail; length is always
+    // 1 + score (D3). The first cell starts stacked under the head so the ship
+    // can leave the corner in any direction on its first move.
+    trail: [{ ...START }],
+    facing: "up",
+    direction: null, // direction of the last committed move; null until the first key
+    queued: null, // direction to commit on the next tick
+    score: 0,
+    over: false,
+  };
+}
+
+const state = freshState();
+let timer = null;
 
 function sameCell(a, b) {
   return a.col === b.col && a.row === b.row;
@@ -184,10 +196,18 @@ function advanceLevel() {
 }
 
 function onKeyDown(event) {
+  // R restarts only from game over; modified presses (e.g. Ctrl+R) stay with the browser.
+  if (event.code === "KeyR" && state.over && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    newGame();
+    return;
+  }
   const next = KEY_TO_DIRECTION[event.code];
   if (!next) return;
   event.preventDefault();
   if (state.over) return;
+  // The first direction key both dismisses the start screen and sets the opening move.
+  startOverlay.hidden = true;
   // D2: a 180-degree reversal is ignored, checked against the last committed move
   // so two quick presses within one tick cannot sneak a reversal through.
   if (state.direction && next === OPPOSITE[state.direction]) return;
@@ -293,11 +313,21 @@ function draw() {
   drawHead();
 }
 
+// Every run opens on the start screen with the LVL0 timer running; tick() holds
+// the ship still until the first direction key.
+function newGame() {
+  Object.assign(state, freshState());
+  gameOverOverlay.hidden = true;
+  startOverlay.hidden = false;
+  resizeBoard();
+  updateScoreReadout();
+  clearInterval(timer);
+  timer = setInterval(tick, tickForLevel(state.level));
+  draw();
+}
+
 window.addEventListener("keydown", onKeyDown);
-resizeBoard();
-updateScoreReadout();
-let timer = setInterval(tick, tickForLevel(state.level));
-draw();
+newGame();
 </script>
 </body>
 </html>
