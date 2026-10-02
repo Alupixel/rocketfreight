@@ -79,6 +79,7 @@ const TRAINING_ROWS = 3;
 const CELL = 120;
 const TICK_BASE_MS = 400; // D8 (retuned): LVL0 base tick
 const BOARD_CAP = 12; // D7: board size caps at 12x12
+const BOXES_CAP = BOARD_CAP * BOARD_CAP; // 144 cells on the capped board
 const START = { col: 0, row: 2 }; // D6: bottom-left
 const TRAINING_BOX = { col: 2, row: 1 }; // D5/D6: fixed training box, middle of the right column
 
@@ -92,7 +93,7 @@ function boardSizeForLevel(level) {
   return Math.min(level + 3, BOARD_CAP);
 }
 function boxesNeededForLevel(level) {
-  return level === 0 ? 1 : level + 2;
+  return Math.min(level === 0 ? 1 : level + 2, BOXES_CAP);
 }
 
 const COLORS = {
@@ -173,7 +174,8 @@ function spawnBox() {
       candidates.push(cell);
     }
   }
-  state.box = candidates[Math.floor(Math.random() * candidates.length)];
+  // No empty cell left (board full): use a sentinel, never leave state.box undefined.
+  state.box = candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : null;
 }
 
 function resizeBoard() {
@@ -230,7 +232,7 @@ function tick() {
 
   state.trail.unshift(state.head);
   state.head = next;
-  if (sameCell(next, state.box)) {
+  if (state.box && sameCell(next, state.box)) {
     // Capture: keep the tail so the trail grows by one (D3/R3).
     state.score += 1;
     state.boxesCollected += 1;
@@ -308,7 +310,7 @@ function draw() {
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   drawGrid();
-  fillCell(state.box, COLORS.box, 30);
+  if (state.box) fillCell(state.box, COLORS.box, 30);
   state.trail.forEach((cell, index) => fillCell(cell, trailColor(index, state.trail.length), 6));
   drawHead();
 }
