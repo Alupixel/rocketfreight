@@ -32,9 +32,14 @@ Reference:
     function boxesNeededForLevel(level) {
       return Math.min(level === 0 ? 1 : level + 2, BOXES_CAP);
     }
-Done when (Watson will re-verify): `boxesNeededForLevel(0)` is still 1; `boxesNeededForLevel(100)` and
-`boxesNeededForLevel(9999)` both equal 144; levels 0..12 unchanged from current behavior; `boardSizeForLevel`
-untouched (still caps board at 12).
+Done when (Watson will re-verify): `boxesNeededForLevel(0)` is still 1; `boxesNeededForLevel(100)` = 102
+(102 < 144, below the cap); `boxesNeededForLevel(9999)` = 144; levels 0..12 unchanged from current behavior;
+`boardSizeForLevel` untouched (still caps board at 12).
+
+> CORRECTION (2026-10-01, by Q): the original "Done when" text wrongly stated
+> `boxesNeededForLevel(100)` equals 144. Verification 032 (Watson) ran the real inline code and
+> confirmed `boxesNeededForLevel(100) = min(102, 144) = 102`; only levels >= 142 hit the 144 cap.
+> Webster implemented the approved reference formula verbatim; the prose was the inaccuracy, not the code.
 
 ### Checkpoint 2 — Guard `spawnBox`/`draw` against an undefined box
 Two-part guard so that even if `spawnBox()` ever has no empty cell, the render loop cannot crash:
