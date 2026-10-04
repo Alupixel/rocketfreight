@@ -64,6 +64,9 @@
     <p class="overlay-title">ROCKETFREIGHT</p>
     <p>Press an arrow key or W/A/S/D to begin</p>
   </div>
+  <div id="ready-screen" class="overlay" hidden>
+    <p>Press an arrow key or W/A/S/D to continue</p>
+  </div>
   <div id="game-over" class="overlay" hidden>
     <p class="overlay-title">GAME OVER</p>
     <p>Score: <span id="final-score">0</span></p>
@@ -123,6 +126,7 @@ const KEY_TO_DIRECTION = {
 const canvas = document.getElementById("board");
 const ctx = canvas.getContext("2d");
 const startOverlay = document.getElementById("start-screen");
+const readyOverlay = document.getElementById("ready-screen");
 const gameOverOverlay = document.getElementById("game-over");
 const finalScoreText = document.getElementById("final-score");
 const scoreReadout = document.getElementById("score-readout");
@@ -144,6 +148,9 @@ function freshState() {
     facing: "up",
     direction: null, // direction of the last committed move; null until the first key
     queued: null, // direction to commit on the next tick
+    // True on the start screen and on a level-up ready beat: no timer runs and
+    // the ship holds still until a key yields a valid first move (3.1/3.10).
+    waiting: true,
     score: 0,
     over: false,
   };
@@ -183,8 +190,14 @@ function resizeBoard() {
   canvas.height = state.rows * CELL;
 }
 
+function stopTimer() {
+  clearInterval(timer);
+  timer = null;
+}
+
 // D7/R4: reaching the level's box total advances to a bigger board; trail and
 // score carry over (D3), only boxesCollected resets for the new level's count.
+// 3.1: the new board is shown but the ship holds still until a key (ready beat).
 function advanceLevel() {
   state.level += 1;
   state.cols = boardSizeForLevel(state.level);
@@ -193,8 +206,9 @@ function advanceLevel() {
   state.boxesCollected = 0;
   resizeBoard();
   spawnBox();
-  clearInterval(timer);
-  timer = setInterval(tick, tickForLevel(state.level));
+  stopTimer();
+  state.waiting = true;
+  readyOverlay.hidden = false;
 }
 
 function onKeyDown(event) {
@@ -208,27 +222,42 @@ function onKeyDown(event) {
   if (!next) return;
   event.preventDefault();
   if (state.over) return;
-  // The first direction key both dismisses the start screen and sets the opening move.
-  startOverlay.hidden = true;
   // D2: a 180-degree reversal is ignored, checked against the last committed move
   // so two quick presses within one tick cannot sneak a reversal through.
   if (state.direction && next === OPPOSITE[state.direction]) return;
   state.queued = next;
+  if (state.waiting) {
+    // 3.10: the first key dismisses the start/ready screen and turns the ship at
+    // once, but the move is only committed one full tick later; a later key in
+    // that window replaces it.
+    startOverlay.hidden = true;
+    readyOverlay.hidden = true;
+    state.facing = next;
+    if (!timer) timer = setInterval(tick, tickForLevel(state.level));
+    draw();
+  }
 }
 
 function tick() {
   const direction = state.queued || state.direction;
-  if (!direction) return; // waiting for the first key
   state.queued = null;
-  state.direction = direction;
-  state.facing = direction;
-
   const step = DIRECTIONS[direction];
   const next = { col: state.head.col + step.col, row: state.head.row + step.row };
-  if (!isOnBoard(next) || isTrailCell(next)) {
+  const blocked = !isOnBoard(next) || isTrailCell(next);
+  if (state.waiting) {
+    // 3.10: an opening move into a wall or the trail is not committed; the ship
+    // keeps its facing and waits for another key.
+    if (blocked) {
+      stopTimer();
+      return;
+    }
+    state.waiting = false;
+  } else if (blocked) {
     crash();
     return;
   }
+  state.direction = direction;
+  state.facing = direction;
 
   state.trail.unshift(state.head);
   state.head = next;
@@ -254,7 +283,7 @@ function updateScoreReadout() {
 
 function crash() {
   state.over = true;
-  clearInterval(timer);
+  stopTimer();
   draw();
   finalScoreText.textContent = String(state.score);
   gameOverOverlay.hidden = false;
@@ -315,16 +344,15 @@ function draw() {
   drawHead();
 }
 
-// Every run opens on the start screen with the LVL0 timer running; tick() holds
-// the ship still until the first direction key.
+// Every run opens on the start screen with no timer; the first direction key starts it.
 function newGame() {
   Object.assign(state, freshState());
   gameOverOverlay.hidden = true;
+  readyOverlay.hidden = true;
   startOverlay.hidden = false;
   resizeBoard();
   updateScoreReadout();
-  clearInterval(timer);
-  timer = setInterval(tick, tickForLevel(state.level));
+  stopTimer();
   draw();
 }
 
