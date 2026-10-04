@@ -115,7 +115,12 @@ const DIRECTIONS = {
   right: { col: 1, row: 0 },
 };
 const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };
+// Fallback notch angles (D14): the notch triangle points along +x at 0.
 const HEAD_ANGLE = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
+// Rocket SVG head (3.3): the art points straight up; degrees per the Owner/Director's mapping.
+const ROCKET_SVG = "assets/rocket.svg";
+const ROCKET_ROTATION_DEG = { up: 0, down: 90, left: 180, right: 270 };
+const ROCKET_SCALE = 0.8; // share of the cell on each axis
 const KEY_TO_DIRECTION = {
   ArrowUp: "up", KeyW: "up",
   ArrowDown: "down", KeyS: "down",
@@ -158,6 +163,16 @@ function freshState() {
 
 const state = freshState();
 let timer = null;
+
+// D14: the square + notch head stays until the SVG has loaded; a missing or
+// broken file simply never sets rocketReady.
+const rocketImage = new Image();
+let rocketReady = false;
+rocketImage.onload = () => {
+  rocketReady = true;
+  draw();
+};
+rocketImage.src = ROCKET_SVG;
 
 function sameCell(a, b) {
   return a.col === b.col && a.row === b.row;
@@ -319,6 +334,25 @@ function drawGrid() {
 }
 
 function drawHead() {
+  if (rocketReady) {
+    drawRocketHead();
+  } else {
+    drawFallbackHead();
+  }
+}
+
+function drawRocketHead() {
+  // Clear the cell first: at the start the first trail cell sits under the head.
+  fillCell(state.head, COLORS.background, 0);
+  const size = CELL * ROCKET_SCALE;
+  ctx.save();
+  ctx.translate(state.head.col * CELL + CELL / 2, state.head.row * CELL + CELL / 2);
+  ctx.rotate(ROCKET_ROTATION_DEG[state.facing] * Math.PI / 180);
+  ctx.drawImage(rocketImage, -size / 2, -size / 2, size, size);
+  ctx.restore();
+}
+
+function drawFallbackHead() {
   fillCell(state.head, COLORS.head, 6);
   // Facing notch: a background-colored triangle pointing the way the ship faces.
   const size = CELL * 0.22;
