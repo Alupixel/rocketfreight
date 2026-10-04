@@ -1,7 +1,7 @@
 # Build Report 035 (from Codie) — Section 3
 
 **Request:** `_handoffs/034-build-request-from-Q.md`
-**Status:** Checkpoint 1 built and self-tested. Needs Watson's verification. Checkpoints 2-5 not started.
+**Status:** Checkpoint 1 accepted (037). Checkpoint 2 built and self-tested; it needs Watson's verification and **two decisions from Q** (see "Items for Q" in Checkpoint 2). Checkpoints 3-5 not started.
 
 ## Checkpoint 1 — Level-up ready beat + first-press safety (3.1 + 3.10)
 
@@ -50,3 +50,56 @@ No new concerns. There is still no network or storage access, and no external re
 
 ### Learning
 Updated: a new note on what to do when no browser tool is available, and a note on harness checks that a later change makes stale (`Knowledge/Workflow/Headless-Browser-Game-Testing.md`).
+
+## Checkpoint 2 — Rocket-SVG head (3.3)
+
+**Code commit:** `4be33b2` (`index.html` +34, new `assets/rocket.svg`)
+
+### What changed
+- **`assets/rocket.svg`**: a copy of `RocketFreight - Rocket.svg`. I checked with `cmp` that it was byte-identical before committing. Git stores it with LF line endings (`.gitattributes` `* text=auto eol=lf`), so the committed copy differs from the CRLF original only in line endings. The PDF and the root SVG were not touched.
+- **`index.html` constants:** `ROCKET_SVG = "assets/rocket.svg"`, `ROCKET_ROTATION_DEG = { up: 0, down: 90, left: 180, right: 270 }` (verbatim), `ROCKET_SCALE = 0.8`. `HEAD_ANGLE` is kept for the fallback notch and now has a comment.
+- **Loading:** at startup the script creates one `new Image()` with `src = ROCKET_SVG`. `onload` sets `rocketReady = true` and redraws. There is no library and no network URL (a relative path).
+- **`drawHead()`** draws the rocket (`drawRocketHead`) when it has loaded, otherwise the unchanged square + notch (`drawFallbackHead`).
+- **`drawRocketHead()`** clears the head cell to the background. This matters because at the start the first trail cell is stacked under the head and would otherwise show as an orange square behind the rocket. It then translates to the cell centre, rotates by `ROCKET_ROTATION_DEG[facing]` in degrees (canvas rotation is clockwise), and draws the image at 80% of the cell (96×96 px in a 120 px cell), centred.
+- **Fallback (D14):** if the file is missing or fails to load, `onload` never fires and the square + notch keeps drawing. There is no `onerror` handler because none is needed.
+
+### How the done-when is satisfied
+- The head is the SVG rocket once it has loaded: harness S1–S7, T1.
+- Rotation follows the given mapping exactly: harness R up/down/left/right, R5.
+- The square/notch fallback is used only when the SVG has not loaded: F1–F3.
+- **Rendered facing: see Item for Q 1. The mapping as given does not point the rocket along the direction of travel for down, left or right.**
+
+### Tests performed
+- `node _handoffs/035-cp2-test-harness-from-Codie.js index.html` → **PASS=20 FAIL=0**. It uses a recording canvas context (logs `drawImage`/`rotate`/`translate`/`fillRect` with the active `fillStyle`) and a stub `Image` whose `onload` the test fires.
+- `node _handoffs/035-cp1-test-harness-from-Codie.js index.html` → **PASS=37 FAIL=0**, so there is no CP1 regression. I added one line to that harness: an `Image: class {}` stub in its sandbox. Without it the script now throws `ReferenceError: Image is not defined` in Node. No assertions changed.
+- `bash scripts/presubmit.sh` → all checks passed (exit 0).
+- **Not done:** live browser rendering (no browser tool; per 037 this goes to the audit stage). I tried to confirm the server's 404 for `/assets/rocket.svg` with `curl` against `scripts/run.sh`, but the command was denied permission, so item 2 below is based on reading `server.py`, not on a live request.
+
+### Items for Q (decisions needed)
+1. **The rotation mapping contradicts "face the direction of travel".** The art points up. Canvas rotation is clockwise, so the mapping as given renders:
+
+   | Travel | Mapping | Rocket actually points |
+   |---|---|---|
+   | up | 0° | up ✔ |
+   | down | 90° | **right** |
+   | left | 180° | **down** |
+   | right | 270° | **left** |
+
+   Reading the angles counter-clockwise does not fix it either: down would point left and left would point down, so only up and right would be correct. No rotation sense makes this table face the direction of travel. The one consistent clockwise table is `up 0, right 90, down 180, left 270`. I implemented the mapping verbatim, because the request says to use it EXACTLY. Changing it is a one-line edit to `ROCKET_ROTATION_DEG` (index.html, next to `HEAD_ANGLE`). **Q / the Owner/Director: keep it verbatim, or switch to `up 0, right 90, down 180, left 270`?**
+2. **The served page cannot load the SVG.** `scripts/server.py` (D15, "unchanged" in this request) serves only `/` and `/index.html` and returns 404 for every other path. So under `scripts/run.sh` the SVG never loads and the fallback head always shows. The SVG loads only when `index.html` is opened directly from disk (`file://`). Inlining the SVG into `index.html` instead would break the asset convention, and it would also fail presubmit's "no network URLs" check, because the art contains `http://www.w3.org/...` namespace and DTD strings. Options: (a) allow `server.py` to serve exactly `/assets/rocket.svg` as well (a small change to D15, which needs your approval); (b) accept the SVG head only for `file://` use. I made no server change.
+
+### What Watson should check
+- Review the diff of `4be33b2` and run both harnesses and presubmit.
+- If you can view the page by opening `index.html` from disk: the rocket appears at 80% of the cell with no orange square behind it at the start, and it rotates according to the table above. Under `scripts/run.sh` you should see the yellow square + notch (item 2).
+- Also confirm that the dark `#090909` outlines in the art vanish against the `#0b0b0d` background, leaving the light-grey body and the yellow flame. I could not see this myself. The palette was not changed.
+
+### Judgment calls
+- **Scale:** 80% of the cell, the middle of the 70-90% range given.
+- **The head cell is cleared to the background before the rocket is drawn**, so the stacked first trail cell does not show behind it at the start.
+- **There is no `onerror` handler.** The fallback is simply the default state.
+
+### Security
+- One relative same-origin image load. No network URL, no library, no new input surface. The SVG is drawn through an `Image`, so any script inside an SVG would not run (none is present; I read the whole file).
+
+### Learning
+Updated with two lessons. A harness that compares a committed text asset against its source must normalize line endings, because `eol=lf` rewrites the committed copy. And a given rotation or direction table should be checked against the geometry before it is built.

@@ -25,6 +25,7 @@ const sandbox = {
   window: { addEventListener: (type, fn) => { listener = fn; } },
   setInterval: (fn, ms) => { const id = nextId++; intervals.set(id, { fn, ms }); return id; },
   clearInterval: (id) => { intervals.delete(id); },
+  Image: class {}, // CP2 loads the rocket SVG; it never loads here, so the fallback head draws
   Math,
 };
 vm.createContext(sandbox);
