@@ -22,7 +22,7 @@
     font-weight: 600;
     letter-spacing: 0.05em;
   }
-  #score-readout {
+  #hud {
     margin: 0 0 8px;
     font-size: 14px;
   }
@@ -66,16 +66,23 @@
     padding-top: 16px;
     line-height: 1.25;
   }
+  /* 3.6: the start-screen best score sits at the bottom, in the empty middle
+     cell of the training board's bottom row. */
+  #best-start {
+    margin-top: auto;
+    margin-bottom: 12px;
+  }
 </style>
 </head>
 <body>
 <h1 id="game-title">RocketFreight</h1>
-<div id="score-readout">Score: 0</div>
+<div id="hud" style="visibility: hidden">LVL 0 · Score: 0</div>
 <div id="stage">
   <canvas id="board" width="360" height="360"></canvas>
   <div id="start-screen" class="overlay">
     <p class="overlay-title">ROCKETFREIGHT</p>
     <p>Press an arrow key or W/A/S/D to begin</p>
+    <p id="best-start" hidden></p>
   </div>
   <div id="ready-screen" class="overlay" hidden>
     <p>Press an arrow key or W/A/S/D to continue</p>
@@ -83,6 +90,7 @@
   <div id="game-over" class="overlay" hidden>
     <p class="overlay-title">GAME OVER</p>
     <p>Score: <span id="final-score">0</span></p>
+    <p id="best-over" hidden></p>
     <p>Press R to restart</p>
   </div>
 </div>
@@ -124,7 +132,9 @@ const COLORS = {
   trailNearHead: [0xff, 0x7a, 0x00],
   trailTail: [0xc4, 0x00, 0x00],
   box: "#4dff9d",
+  label: "rgba(208, 208, 208, 0.5)", // muted HUD text for the on-board where-am-I label (3.9)
 };
+const BEST_KEY = "rocketfreight-best"; // 3.6: localStorage key for the high score
 
 const DIRECTIONS = {
   up: { col: 0, row: -1 },
@@ -154,7 +164,9 @@ const startOverlay = document.getElementById("start-screen");
 const readyOverlay = document.getElementById("ready-screen");
 const gameOverOverlay = document.getElementById("game-over");
 const finalScoreText = document.getElementById("final-score");
-const scoreReadout = document.getElementById("score-readout");
+const hud = document.getElementById("hud");
+const bestStartText = document.getElementById("best-start");
+const bestOverText = document.getElementById("best-over");
 
 // A brand-new run: used at page load and on every restart.
 function freshState() {
@@ -183,6 +195,26 @@ function freshState() {
 
 const state = freshState();
 let timer = null;
+
+// 3.6: the stored high score, or null when localStorage is unavailable (access
+// can throw, e.g. with storage blocked); then no best score is shown at all.
+function readBest() {
+  try {
+    const stored = Number(localStorage.getItem(BEST_KEY));
+    return Number.isInteger(stored) && stored > 0 ? stored : 0;
+  } catch {
+    return null;
+  }
+}
+let best = readBest();
+
+function saveBest() {
+  try {
+    localStorage.setItem(BEST_KEY, String(best));
+  } catch {
+    // Storage refused the write: the best score still holds for this session.
+  }
+}
 
 // D14: the square + notch head stays until the SVG has loaded; a missing or
 // broken file simply never sets rocketReady.
@@ -299,7 +331,6 @@ function tick() {
     // Capture: keep the tail so the trail grows by one (D3/R3).
     state.score += 1;
     state.boxesCollected += 1;
-    updateScoreReadout();
     if (state.boxesCollected >= state.boxesNeeded) {
       advanceLevel();
     } else {
@@ -308,16 +339,33 @@ function tick() {
   } else {
     state.trail.pop();
   }
+  updateHUD();
   draw();
 }
 
-function updateScoreReadout() {
-  scoreReadout.textContent = `Score: ${state.score}`;
+// 3.5: the level + score HUD shows only during active play (hidden on the start
+// screen, a ready beat and game over); visibility keeps its space in the layout.
+function updateHUD() {
+  hud.textContent = `LVL ${state.level} · Score: ${state.score}`;
+  hud.style.visibility = state.waiting || state.over ? "hidden" : "visible";
+}
+
+function updateBestText() {
+  for (const element of [bestStartText, bestOverText]) {
+    element.hidden = best === null;
+    element.textContent = `Best: ${best}`;
+  }
 }
 
 function crash() {
   state.over = true;
   stopTimer();
+  if (best !== null && state.score > best) {
+    best = state.score;
+    saveBest();
+  }
+  updateBestText();
+  updateHUD();
   draw();
   finalScoreText.textContent = String(state.score);
   gameOverOverlay.hidden = false;
@@ -404,8 +452,21 @@ function draw() {
   ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
   drawGrid();
   if (state.box) fillCell(state.box, COLORS.box, BOX_INSET);
+  drawLevelLabel();
   state.trail.forEach((cell, index) => fillCell(cell, trailColor(index, state.trail.length), BODY_INSET));
   drawHead();
+}
+
+// 3.9: a small, muted where-am-I label in the board's bottom-right corner. It is
+// drawn under the trail and ship so it never hides play; sizes follow the cell.
+function drawLevelLabel() {
+  const size = cellSize();
+  const pad = size * 0.08;
+  ctx.font = `${Math.max(8, size * 0.2)}px system-ui, sans-serif`;
+  ctx.fillStyle = COLORS.label;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(state.level === 0 ? "Training" : `LVL ${state.level}`, CANVAS_SIZE - pad, CANVAS_SIZE - pad);
 }
 
 // Every run opens on the start screen with no timer; the first direction key starts it.
@@ -414,7 +475,8 @@ function newGame() {
   gameOverOverlay.hidden = true;
   readyOverlay.hidden = true;
   startOverlay.hidden = false;
-  updateScoreReadout();
+  updateHUD();
+  updateBestText();
   stopTimer();
   draw();
 }
