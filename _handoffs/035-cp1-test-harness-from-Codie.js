@@ -95,7 +95,8 @@ check("F13 play continues on the same timer", liveMs() === "[400]");
 
 // --- R. Ready beat after training -> LVL1 ---
 key("ArrowRight"); tick(); tick(); // (0,1) -> (1,1) -> (2,1) training box
-check("R1 training box collected: LVL1 4x4", state.level === 1 && state.score === 1 && els.board.width === 480 && els.board.height === 480);
+// CP3 (3.11): the canvas stays a fixed 360x360 square; the 4x4 board uses 90 px cells.
+check("R1 training box collected: LVL1 4x4", state.level === 1 && state.score === 1 && state.cols === 4 && els.board.width === 360 && els.board.height === 360);
 check("R2 ready overlay shown", shown("ready-screen") && !shown("start-screen"));
 check("R3 tick stopped on level up", intervals.size === 0, liveMs());
 check("R4 waiting, ship holds at the capture cell", state.waiting === true && at(2, 1) && state.facing === "right");
