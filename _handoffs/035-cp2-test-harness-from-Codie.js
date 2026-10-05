@@ -9,7 +9,7 @@ const html = fs.readFileSync(process.argv[2], "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function makeEl() {
-  return { hidden: false, textContent: "", width: 0, height: 0 };
+  return { hidden: false, textContent: "", width: 0, height: 0, style: {} };
 }
 const ids = ["start-screen", "ready-screen", "game-over", "final-score", "score-readout", "board"];
 const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
@@ -30,7 +30,7 @@ class FakeImage { constructor() { images.push(this); } }
 
 let listener = null;
 const sandbox = {
-  document: { getElementById: (id) => els[id] },
+  document: { getElementById: (id) => els[id] || (els[id] = makeEl()) }, // later checkpoints add elements
   window: { addEventListener: (type, fn) => { listener = fn; } },
   setInterval: () => 1,
   clearInterval: () => {},

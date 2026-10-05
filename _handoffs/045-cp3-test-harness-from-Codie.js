@@ -10,7 +10,7 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
 
 function makeEl() {
-  return { hidden: false, textContent: "", width: 300, height: 150 }; // browser default canvas size
+  return { hidden: false, textContent: "", width: 300, height: 150, style: {} }; // browser default canvas size
 }
 const ids = ["start-screen", "ready-screen", "game-over", "final-score", "score-readout", "board"];
 const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
@@ -30,7 +30,7 @@ const intervals = new Map();
 let nextId = 1;
 let listener = null;
 const sandbox = {
-  document: { getElementById: (id) => els[id] },
+  document: { getElementById: (id) => els[id] || (els[id] = makeEl()) }, // later checkpoints add elements
   window: { addEventListener: (type, fn) => { listener = fn; } },
   setInterval: (fn, ms) => { const id = nextId++; intervals.set(id, { fn, ms }); return id; },
   clearInterval: (id) => { intervals.delete(id); },
