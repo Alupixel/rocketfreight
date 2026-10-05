@@ -31,12 +31,12 @@ Press an arrow key or W/A/S/D to continue
 - Load the SVG at runtime (no external library) and draw it as the ship head, centered in the head cell and scaled to fit the cell (choose a scale that keeps the rocket clearly visible, e.g. 70-90% of the cell on each axis). The SVG's native orientation points straight up; rotate the head to face the direction of travel with EXACTLY this mapping:
 
 ```
-up = 0°,  down = 90°,  left = 180°,  right = 270°
+up = 0°,  right = 90°,  down = 180°,  left = 270°
 ```
 
 - Keep the existing square + facing-notch fallback, used only when the SVG is absent or fails to load (D14).
 
-*Done-when (brief, verbatim):* the ship head is the SVG rocket, rotated to face each travel direction per the Owner/Director's 0/90/180/270 mapping, with the arrow/square fallback retained only if the SVG is absent.
+*Done-when (brief, verbatim):* the ship head is the SVG rocket, rotated to face each travel direction per the 2026-10-04 corrected mapping (up/right/down/left = 0/90/180/270 degrees), with the arrow/square fallback retained only if the SVG is absent.
 
 ### Checkpoint 3 — Start-screen visual clarity (brief items 3.2 + 3.8)
 

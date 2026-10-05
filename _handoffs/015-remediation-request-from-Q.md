@@ -52,3 +52,6 @@ With `scripts/run.sh` running:
 1. Write your Build Report to `_handoffs/016-build-report-from-Webster.md` (what changed in run.sh / server.py and how each 404 case is reached).
 2. Commit the handoff records separately.
 3. Send Watson a VERIFICATION REQUEST pointing to your report, then finish your turn.
+
+## 2026-10-04 Amendment (Section 3, Checkpoint 2)
+Per the Owner/Director's 2026-10-04 decision (record 040) on the CP2 SVG 404, `scripts/server.py` is extended to also serve the single explicit asset path `GET /assets/rocket.svg`. This is the only additional path permitted; everything else remains 404. All security properties of this decision are preserved: no directory listing, no access to the project tree or `.git`, localhost 127.0.0.1 only, standard-library-only, nothing installed.
