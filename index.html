@@ -53,6 +53,19 @@
     font-weight: 700;
     letter-spacing: 0.1em;
   }
+  /* 3.2: a lighter tint so the board reads clearly behind the start and ready
+     prompts; the halo keeps the text legible over the trail. */
+  #start-screen,
+  #ready-screen {
+    background: rgba(11, 11, 13, 0.4);
+    text-shadow: 0 0 4px #0b0b0d;
+  }
+  /* 3.8: the title stack sits in the top row, clear of the training box (col 2, row 1). */
+  #start-screen {
+    justify-content: flex-start;
+    padding-top: 16px;
+    line-height: 1.25;
+  }
 </style>
 </head>
 <body>
@@ -79,7 +92,12 @@
 // Board convention: col 0 = left, col 2 = right; row 0 = top, row 2 = bottom.
 const TRAINING_COLS = 3;
 const TRAINING_ROWS = 3;
-const CELL = 120;
+// 3.11: the canvas is a fixed square and the cells shrink to fit each board, so
+// the whole board is always visible and centered (360 / 3 = 120 px on LVL0).
+const CANVAS_SIZE = 360;
+// Cell-relative insets: they keep the box and trail visible on small cells.
+const BODY_INSET = 0.05; // trail and fallback head: 6 px on a 120 px cell
+const BOX_INSET = 0.25; // 30 px on a 120 px cell
 const TICK_BASE_MS = 400; // D8 (retuned): LVL0 base tick
 const BOARD_CAP = 12; // D7: board size caps at 12x12
 const BOXES_CAP = BOARD_CAP * BOARD_CAP; // 144 cells on the capped board
@@ -101,7 +119,7 @@ function boxesNeededForLevel(level) {
 
 const COLORS = {
   background: "#0b0b0d",
-  grid: "rgba(208, 208, 208, 0.08)",
+  grid: "rgba(208, 208, 208, 0.35)",
   head: "#ffd11a",
   trailNearHead: [0xff, 0x7a, 0x00],
   trailTail: [0xc4, 0x00, 0x00],
@@ -129,6 +147,8 @@ const KEY_TO_DIRECTION = {
 };
 
 const canvas = document.getElementById("board");
+canvas.width = CANVAS_SIZE; // set once; never resized (3.11)
+canvas.height = CANVAS_SIZE;
 const ctx = canvas.getContext("2d");
 const startOverlay = document.getElementById("start-screen");
 const readyOverlay = document.getElementById("ready-screen");
@@ -200,9 +220,9 @@ function spawnBox() {
   state.box = candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : null;
 }
 
-function resizeBoard() {
-  canvas.width = state.cols * CELL;
-  canvas.height = state.rows * CELL;
+// Boards are square (cols === rows), so one size fits both axes.
+function cellSize() {
+  return CANVAS_SIZE / state.cols;
 }
 
 function stopTimer() {
@@ -219,7 +239,6 @@ function advanceLevel() {
   state.rows = boardSizeForLevel(state.level);
   state.boxesNeeded = boxesNeededForLevel(state.level);
   state.boxesCollected = 0;
-  resizeBoard();
   spawnBox();
   stopTimer();
   state.waiting = true;
@@ -311,24 +330,35 @@ function trailColor(index, length) {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
+// inset is a fraction of the cell, so the shape keeps its proportions at every board size.
 function fillCell(cell, color, inset) {
+  const size = cellSize();
+  const pad = size * inset;
   ctx.fillStyle = color;
-  ctx.fillRect(cell.col * CELL + inset, cell.row * CELL + inset, CELL - 2 * inset, CELL - 2 * inset);
+  ctx.fillRect(cell.col * size + pad, cell.row * size + pad, size - 2 * pad, size - 2 * pad);
 }
 
+// Moves the origin to the middle of the head cell (call between save/restore).
+function translateToHead() {
+  const size = cellSize();
+  ctx.translate(state.head.col * size + size / 2, state.head.row * size + size / 2);
+}
+
+// Every line, including the outer border (3.2). Lines snap to whole pixels and the
+// last one is pulled inside the canvas, so each 1px stroke stays crisp and on-canvas.
 function drawGrid() {
+  const size = cellSize();
   ctx.strokeStyle = COLORS.grid;
   ctx.lineWidth = 1;
-  for (let i = 1; i < state.cols; i++) {
+  for (let i = 0; i <= state.cols; i++) {
+    const at = Math.min(Math.round(i * size), CANVAS_SIZE - 1) + 0.5;
     ctx.beginPath();
-    ctx.moveTo(i * CELL + 0.5, 0);
-    ctx.lineTo(i * CELL + 0.5, state.rows * CELL);
+    ctx.moveTo(at, 0);
+    ctx.lineTo(at, CANVAS_SIZE);
     ctx.stroke();
-  }
-  for (let i = 1; i < state.rows; i++) {
     ctx.beginPath();
-    ctx.moveTo(0, i * CELL + 0.5);
-    ctx.lineTo(state.cols * CELL, i * CELL + 0.5);
+    ctx.moveTo(0, at);
+    ctx.lineTo(CANVAS_SIZE, at);
     ctx.stroke();
   }
 }
@@ -344,20 +374,20 @@ function drawHead() {
 function drawRocketHead() {
   // Clear the cell first: at the start the first trail cell sits under the head.
   fillCell(state.head, COLORS.background, 0);
-  const size = CELL * ROCKET_SCALE;
+  const size = cellSize() * ROCKET_SCALE;
   ctx.save();
-  ctx.translate(state.head.col * CELL + CELL / 2, state.head.row * CELL + CELL / 2);
+  translateToHead();
   ctx.rotate(ROCKET_ROTATION_DEG[state.facing] * Math.PI / 180);
   ctx.drawImage(rocketImage, -size / 2, -size / 2, size, size);
   ctx.restore();
 }
 
 function drawFallbackHead() {
-  fillCell(state.head, COLORS.head, 6);
+  fillCell(state.head, COLORS.head, BODY_INSET);
   // Facing notch: a background-colored triangle pointing the way the ship faces.
-  const size = CELL * 0.22;
+  const size = cellSize() * 0.22;
   ctx.save();
-  ctx.translate(state.head.col * CELL + CELL / 2, state.head.row * CELL + CELL / 2);
+  translateToHead();
   ctx.rotate(HEAD_ANGLE[state.facing]);
   ctx.fillStyle = COLORS.background;
   ctx.beginPath();
@@ -371,10 +401,10 @@ function drawFallbackHead() {
 
 function draw() {
   ctx.fillStyle = COLORS.background;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
   drawGrid();
-  if (state.box) fillCell(state.box, COLORS.box, 30);
-  state.trail.forEach((cell, index) => fillCell(cell, trailColor(index, state.trail.length), 6));
+  if (state.box) fillCell(state.box, COLORS.box, BOX_INSET);
+  state.trail.forEach((cell, index) => fillCell(cell, trailColor(index, state.trail.length), BODY_INSET));
   drawHead();
 }
 
@@ -384,7 +414,6 @@ function newGame() {
   gameOverOverlay.hidden = true;
   readyOverlay.hidden = true;
   startOverlay.hidden = false;
-  resizeBoard();
   updateScoreReadout();
   stopTimer();
   draw();
