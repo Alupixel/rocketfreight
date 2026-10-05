@@ -83,8 +83,8 @@ check("S6 head cell cleared to the background before the rocket",
   named(c, "fillRect").some((f) => f.fillStyle === "#0b0b0d" && f.args[0] === 0 && f.args[1] === 240 && f.args[2] === CELL && f.args[3] === CELL));
 check("S7 save/restore balanced", named(c, "save").length === named(c, "restore").length);
 
-// --- R. Rotation mapping, verbatim: up 0, down 90, left 180, right 270 degrees ---
-for (const [dir, deg] of [["up", 0], ["down", 90], ["left", 180], ["right", 270]]) {
+// --- R. Rotation mapping (corrected by decision 040): up 0, right 90, down 180, left 270 degrees ---
+for (const [dir, deg] of [["up", 0], ["right", 90], ["down", 180], ["left", 270]]) {
   state.facing = dir;
   const rot = named(redraw(), "rotate");
   check(`R ${dir} -> ${deg} deg`, rot.length === 1 && close(rot[0].args[0], deg * Math.PI / 180), JSON.stringify(rot.map((r) => r.args[0])));
@@ -94,8 +94,8 @@ state.facing = "up";
 calls = [];
 listener({ code: "ArrowRight", preventDefault() {} });
 const rot = named(calls, "rotate");
-check("R5 key on start screen redraws the rocket facing right (270 deg)",
-  rot.length === 1 && close(rot[0].args[0], 270 * Math.PI / 180) && named(calls, "drawImage").length === 1);
+check("R5 key on start screen redraws the rocket facing right (90 deg)",
+  rot.length === 1 && close(rot[0].args[0], 90 * Math.PI / 180) && named(calls, "drawImage").length === 1);
 
 // --- T. Head follows the ship to another cell ---
 state.head = { col: 2, row: 1 };
