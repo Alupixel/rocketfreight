@@ -387,6 +387,7 @@ function tick() {
   state.direction = direction;
   state.facing = direction;
 
+  startGlide(state.head, tickForLevel(state.level));
   state.trail.unshift(state.head);
   state.head = next;
   if (state.box && sameCell(next, state.box)) {
@@ -451,10 +452,34 @@ function fillCell(cell, color, inset) {
   ctx.fillRect(cell.col * size + pad, cell.row * size + pad, size - 2 * pad, size - 2 * pad);
 }
 
-// Moves the origin to the middle of the head cell (call between save/restore).
+// Section 4 CP1: render-only glide, kept out of `state` so the grid logic never
+// reads it. Over one tick the head is drawn moving from `from` to state.head.
+const glide = { from: { ...START }, progress: 1, ms: TICK_BASE_MS };
+
+// tick() calls this as the head leaves `from`; ms is the tick period, so the
+// glide reaches the new cell's center as the next tick is due.
+function startGlide(from, ms) {
+  glide.from = { ...from };
+  glide.progress = 0;
+  glide.ms = ms;
+}
+
+// The head's drawn position in cell units (fractional mid-glide). Once the glide
+// ends it is state.head itself, so on a center drawn and logical are identical.
+function headCell() {
+  if (glide.progress >= 1) return state.head;
+  const t = glide.progress;
+  return {
+    col: glide.from.col + (state.head.col - glide.from.col) * t,
+    row: glide.from.row + (state.head.row - glide.from.row) * t,
+  };
+}
+
+// Moves the origin to the middle of the drawn head (call between save/restore).
 function translateToHead() {
   const size = cellSize();
-  ctx.translate(state.head.col * size + size / 2, state.head.row * size + size / 2);
+  const cell = headCell();
+  ctx.translate(cell.col * size + size / 2, cell.row * size + size / 2);
 }
 
 // Every line, including the outer border (3.2). Lines snap to whole pixels and the
@@ -496,7 +521,7 @@ function drawRocketHead() {
 }
 
 function drawFallbackHead() {
-  fillCell(state.head, COLORS.head, BODY_INSET);
+  fillCell(headCell(), COLORS.head, BODY_INSET);
   // Facing notch: a background-colored triangle pointing the way the ship faces.
   const size = cellSize() * 0.22;
   ctx.save();
@@ -543,11 +568,27 @@ function newGame() {
   updateHUD();
   updateBestText();
   stopTimer();
+  glide.progress = 1; // no glide carried over from the last run
   draw();
+}
+
+// Section 4 CP1: the render loop redraws on every display frame (60 fps on a
+// 60 Hz screen) and advances the glide by elapsed time. It never ticks the game;
+// a pause freezes the glide mid-cell. A hidden tab's long gap just ends the glide.
+let lastFrameAt = null;
+function renderFrame(now) {
+  if (lastFrameAt !== null && !state.paused) {
+    glide.progress = Math.min(1, glide.progress + (now - lastFrameAt) / glide.ms);
+  }
+  lastFrameAt = now;
+  draw();
+  requestAnimationFrame(renderFrame);
 }
 
 window.addEventListener("keydown", onKeyDown);
 newGame();
+// Guarded only for the headless test sandboxes, which have no requestAnimationFrame.
+if (typeof requestAnimationFrame === "function") requestAnimationFrame(renderFrame);
 </script>
 </body>
 </html>
