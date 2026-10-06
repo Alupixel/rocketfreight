@@ -81,7 +81,9 @@
   <canvas id="board" width="360" height="360"></canvas>
   <div id="start-screen" class="overlay">
     <p class="overlay-title">ROCKETFREIGHT</p>
+    <p>Collect the glowing boxes to grow your trail</p>
     <p>Press an arrow key or W/A/S/D to begin</p>
+    <p>Arrows/WASD to move · P to pause · R to restart after game over</p>
     <p id="best-start" hidden></p>
   </div>
   <div id="ready-screen" class="overlay" hidden>
@@ -340,6 +342,7 @@ function onKeyDown(event) {
     } else {
       timer = setInterval(tick, tickForLevel(state.level));
     }
+    updateHUD();
     draw();
     return;
   }
@@ -406,7 +409,9 @@ function tick() {
 // 3.5: the level + score HUD shows only during active play (hidden on the start
 // screen, a ready beat and game over); visibility keeps its space in the layout.
 function updateHUD() {
-  hud.textContent = `LVL ${state.level} · Score: ${state.score}`;
+  hud.textContent = state.paused
+    ? "PAUSED"
+    : `LVL ${state.level} · Score: ${state.score}`;
   hud.style.visibility = state.waiting || state.over ? "hidden" : "visible";
 }
 
