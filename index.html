@@ -72,6 +72,16 @@
     margin-top: auto;
     margin-bottom: 12px;
   }
+  /* 4.x: brief board shake when the rocket crashes into its own trail. */
+  @keyframes crash-shake {
+    10%, 90% { transform: translate(-2px, 0); }
+    20%, 80% { transform: translate(4px, 0); }
+    30%, 50%, 70% { transform: translate(-7px, 0); }
+    40%, 60% { transform: translate(7px, 0); }
+  }
+  #stage.shake {
+    animation: crash-shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
 </style>
 </head>
 <body>
@@ -108,7 +118,7 @@ const CANVAS_SIZE = 360;
 // Cell-relative insets: they keep the box and trail visible on small cells.
 const BODY_INSET = 0.05; // trail and fallback head: 6 px on a 120 px cell
 const BOX_INSET = 0.25; // 30 px on a 120 px cell
-const TICK_BASE_MS = 400; // D8 (retuned): LVL0 base tick
+const TICK_BASE_MS = 800; // LVL0 base tick (ms per step; higher = slower). Halved from 400 for a calmer start.
 const BOARD_CAP = 12; // D7: board size caps at 12x12
 const BOXES_CAP = BOARD_CAP * BOARD_CAP; // 144 cells on the capped board
 const START = { col: 0, row: 2 }; // D6: bottom-left
@@ -162,6 +172,7 @@ const canvas = document.getElementById("board");
 canvas.width = CANVAS_SIZE; // set once; never resized (3.11)
 canvas.height = CANVAS_SIZE;
 const ctx = canvas.getContext("2d");
+const stage = document.getElementById("stage");
 const startOverlay = document.getElementById("start-screen");
 const readyOverlay = document.getElementById("ready-screen");
 const gameOverOverlay = document.getElementById("game-over");
@@ -193,6 +204,7 @@ function freshState() {
     paused: false, // 3.4: P/Space mid-play; no timer runs while paused
     score: 0,
     over: false,
+    crashed: false, // 4.x: true for the crash flash (red box over the rocket)
   };
 }
 
@@ -233,11 +245,48 @@ function playBoop() {
   osc.stop(now + 0.15);
 }
 
-// Level-up: the same boop twice, 200 ms apart.
-function playDoubleBoop() {
-  if (!audioCtx) return; // no audio: do not schedule a pointless second note
-  playBoop();
-  setTimeout(playBoop, 200);
+// A single clean tone at a given frequency: used to build the level-up chime.
+function playTone(freq, startOffset, duration, peak) {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime + startOffset;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = "triangle";
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(peak, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+// Level-up: a bright rising three-note chime (C5-E5-G5), clearly different from
+// the box-pickup boop so passing a level sounds like a win.
+function playLevelUp() {
+  if (!audioCtx) return;
+  playTone(523.25, 0.0, 0.18, 0.18);
+  playTone(659.25, 0.12, 0.18, 0.18);
+  playTone(783.99, 0.24, 0.30, 0.20);
+}
+
+// Crash: a harsh sawtooth buzz sliding down from 200 Hz, ~0.4 s.
+function playCrash() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = "sawtooth";
+  osc.frequency.setValueAtTime(200, now);
+  osc.frequency.exponentialRampToValueAtTime(55, now + 0.35);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.42);
 }
 
 // 3.6: the stored high score, or null when localStorage is unavailable (access
@@ -306,6 +355,21 @@ function stopTimer() {
   timer = null;
 }
 
+// Opening move (start screen or level-up ready beat): take the first step after a
+// short lead instead of a full tick, so play doesn't sit frozen after the keypress
+// (the old "laggy/clunky" start), then settle into the level's steady tick rate.
+function beginPlay() {
+  if (timer) return;
+  const lead = Math.min(tickForLevel(state.level), 160);
+  timer = setTimeout(function () {
+    timer = null;
+    tick(); // commit (or, if blocked into a wall/trail, reject) the opening move
+    if (!state.waiting && !state.over && !state.paused) {
+      timer = setInterval(tick, tickForLevel(state.level));
+    }
+  }, lead);
+}
+
 // D7/R4: reaching the level's box total advances to a bigger board; trail and
 // score carry over (D3), only boxesCollected resets for the new level's count.
 // 3.1: the new board is shown but the ship holds still until a key (ready beat).
@@ -318,8 +382,11 @@ function advanceLevel() {
   spawnBox();
   stopTimer();
   state.waiting = true;
+  // Snap the head onto the new board so the resize never leaves the rocket drawn
+  // straddling two cells during the ready beat (the old "clunky" transition).
+  glide.progress = 1;
   readyOverlay.hidden = false;
-  playDoubleBoop();
+  playLevelUp();
 }
 
 function onKeyDown(event) {
@@ -361,7 +428,7 @@ function onKeyDown(event) {
     startOverlay.hidden = true;
     readyOverlay.hidden = true;
     state.facing = next;
-    if (!timer) timer = setInterval(tick, tickForLevel(state.level));
+    beginPlay();
     draw();
   }
 }
@@ -425,6 +492,7 @@ function updateBestText() {
 
 function crash() {
   state.over = true;
+  state.crashed = true; // draw() now paints the rocket's cell red
   stopTimer();
   if (best !== null && state.score > best) {
     best = state.score;
@@ -432,9 +500,18 @@ function crash() {
   }
   updateBestText();
   updateHUD();
+  playCrash();
+  // Restart the shake cleanly (offsetWidth forces a reflow so the animation replays).
+  stage.classList.remove("shake");
+  void stage.offsetWidth;
+  stage.classList.add("shake");
   draw();
   finalScoreText.textContent = String(state.score);
-  gameOverOverlay.hidden = false;
+  // Let the red flash and shake play before the overlay dims the board.
+  setTimeout(function () {
+    stage.classList.remove("shake");
+    gameOverOverlay.hidden = false;
+  }, 520);
 }
 
 function trailColor(index, length) {
@@ -502,11 +579,20 @@ function drawGrid() {
 }
 
 function drawHead() {
-  if (rocketReady) {
+  if (state.crashed) {
+    drawCrashedHead();
+  } else if (rocketReady) {
     drawRocketHead();
   } else {
     drawFallbackHead();
   }
+}
+
+// 4.x: the rocket hit its own trail — cover its cell with a red box (dark base plus
+// a brighter core) in place of the ship, held while the board shakes.
+function drawCrashedHead() {
+  fillCell(state.head, "#3a0000", 0);
+  fillCell(state.head, "#ff2a2a", 0.08);
 }
 
 function drawRocketHead() {
@@ -562,6 +648,7 @@ function drawLevelLabel() {
 // Every run opens on the start screen with no timer; the first direction key starts it.
 function newGame() {
   Object.assign(state, freshState());
+  stage.classList.remove("shake");
   gameOverOverlay.hidden = true;
   readyOverlay.hidden = true;
   startOverlay.hidden = false;
